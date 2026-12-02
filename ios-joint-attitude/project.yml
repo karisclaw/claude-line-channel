@@ -1,0 +1,74 @@
+# The app target, declared rather than committed as an .xcodeproj.
+#
+# An Xcode project file is thousands of lines of generated XML that no one can review and
+# that conflicts on every branch. XcodeGen turns this file into one on demand, so the app's
+# shape is readable in a diff and the project is never the thing that goes stale.
+#
+#   brew install xcodegen
+#   cd ios-joint-attitude && xcodegen generate && open JointAttitude.xcodeproj
+#
+# CI runs exactly those commands, so a change that breaks the project breaks the build
+# rather than waiting to be discovered on someone's machine.
+
+name: JointAttitude
+
+options:
+  bundleIdPrefix: dev.jointattitude
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  # Nothing in this repository is signed. The app is built for the simulator in CI, and
+  # signing it for a device is the developer's own certificate, not a project setting.
+  defaultConfig: Debug
+
+packages:
+  GeoStructuralKit:
+    path: GeoStructuralKit
+
+targets:
+  JointAttitude:
+    type: application
+    platform: iOS
+    sources:
+      - path: JointAttitude
+    dependencies:
+      - package: GeoStructuralKit
+        product: OrientationCore
+      - package: GeoStructuralKit
+        product: FieldRecord
+      - package: GeoStructuralKit
+        product: FieldRecordStore
+      - package: GeoStructuralKit
+        product: FieldSession
+      - package: GeoStructuralKit
+        product: FieldSensors
+      - package: GeoStructuralKit
+        product: FieldUI
+    info:
+      path: JointAttitude/Info.plist
+      properties:
+        CFBundleDisplayName: 節理量測
+        CFBundleShortVersionString: "0.1"
+        UILaunchScreen: {}
+        # Portrait only. The attitude does not care which way the phone is held, but a
+        # layout that rotates while one hand is holding the phone against a rock face is
+        # a layout that moves the button out from under the thumb.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        # Shown in the system permission prompt, so it has to say why rather than ask.
+        NSLocationWhenInUseUsageDescription: >-
+          位置用來取得當地磁偏角，傾向才能對真北定義，並記錄測站座標。全程離線，不會上傳。
+        NSMotionUsageDescription: >-
+          以陀螺儀與磁力計讀取手機姿態，換算成不連續面的傾角與傾向。
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.jointattitude.app
+        # iPhone only.
+        TARGETED_DEVICE_FAMILY: 1
+        # Language mode 6, to match every target in the package. A shell compiled under
+        # looser rules than the code it drives would hide exactly the concurrency mistakes
+        # this layer is most likely to make.
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO

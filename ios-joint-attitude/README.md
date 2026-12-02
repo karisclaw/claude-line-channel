@@ -9,7 +9,8 @@
 | 階段 | 內容 | 狀態 |
 |---|---|---|
 | **A1** | 位態座標轉換核心 + 單元測試 | ✅ 完成 |
-| **A2** | 取樣、靜止偵測、磁干擾品管、校正流程 | ✅ 完成，待檢視 |
+| **A2** | 取樣、靜止偵測、磁干擾品管、校正流程 | ✅ 演算法完成 |
+| **A2b** | **App 外殼 + 感測器接線（CoreMotion / CoreLocation）** | ✅ 完成，**待真機驗證** |
 | A3 | LiDAR 非接觸式量測（ARKit + RANSAC） | 尚未開始 |
 | **B1** | 資料模型（值型別 + SwiftData） | ✅ 完成，待檢視 |
 | **B2** | 野外紀錄流程（單手、手套模式、外接鍵） | ✅ 完成，待檢視 |
@@ -19,24 +20,53 @@
 | C4 | 圖形（立體投影、玫瑰圖、Woodcock 圖） | 尚未開始 |
 | D | 匯出（CSV/GeoJSON/KML/PDF/zip） | 尚未開始 |
 
-分階段交付，每階段結束停下來檢視。**目前停在 C1 結束**。
+分階段交付，每階段結束停下來檢視。**目前停在 A2b 結束**。
+在此之前這個 repo 沒有 app，只有一包函式庫；現在有一個會跑的 iPhone app，
+但**它量到的姿態還沒有被任何人在真機上確認過方向是對的**（見下方「真機驗收」）。
 A1 的六個地質慣例問題已確認，決策紀錄在 `docs/conventions.md`。
 
 ## 結構
 
 ```
 ios-joint-attitude/
+├── project.yml                XcodeGen 規格；xcodeproj 是產生的，不進版本控制
+├── JointAttitude/             App target：@main、流程模型、根畫面、感測器選擇
 ├── GeoStructuralKit/
 │   ├── Sources/OrientationCore/     A1+A2 位態與取樣，Foundation only
 │   ├── Sources/FieldRecord/         B 的值型別，Foundation only
 │   ├── Sources/FieldRecordStore/    SwiftData @Model，整檔 #if canImport(SwiftData)
 │   ├── Sources/FieldSession/        B2 紀錄流程狀態機，Foundation only
+│   ├── Sources/FieldSensors/        感測器：純翻譯函式（到處可測）+ iOS-only 的 framework 存取
 │   ├── Sources/FieldUI/             SwiftUI 畫面，整檔 #if canImport(SwiftUI)
 │   ├── Sources/FabricAnalysis/      C 群集分析，Foundation only
 │   └── Tests/
 ├── docs/conventions.md        地質與座標慣例決策紀錄（含對原規格的一處修正）
 └── tools/reference_check.py   獨立的 Python 參考實作，交叉驗證 Swift 的數學
 ```
+
+## 開發與執行
+
+```sh
+brew install xcodegen
+cd ios-joint-attitude && xcodegen generate && open JointAttitude.xcodeproj
+```
+
+模擬器沒有任何 device motion，所以模擬器會自動改用合成訊號源
+（固定 42°/137°），整個「靜止→取樣→複查→儲存」流程在模擬器就能按、能看。
+真機則用 CoreMotion 與 CoreLocation。
+
+## ⚠️ 真機驗收（還沒做）
+
+`CMAttitude.quaternion` 這裡**假定**是 device→reference 旋轉，與本套件 `Quaternion`
+的方向一致。如果反了，每一筆姿態都會是共軛——而且在最容易測的那個姿勢
+（手機平放、方正）看不出來，因為那裡四元數與其共軛幾乎相同。
+
+所以要在**傾斜且不對稱**的姿勢下驗：把手機背面平貼在一面方向已知的陡壁上，看即時讀數。
+
+- 正確：傾角 ≈ 90°，傾向 ≈ 該壁面朝向
+- 共軛：傾向被鏡射，且誤差隨傾斜加大
+
+**這是真機上要做的第一件事，在相信任何量測之前。**
 
 `GeoStructuralKit` 不 import UIKit、SwiftUI、CoreMotion、CoreLocation 或 ARKit，
 只吃四元數、向量與角度這些純數字。App 層負責跟感測器打交道，

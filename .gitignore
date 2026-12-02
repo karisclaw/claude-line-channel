@@ -5,3 +5,4 @@ node_modules/
 .build/
 .swiftpm/
 *.xcuserdatad
+ios-joint-attitude/JointAttitude.xcodeproj/

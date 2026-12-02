@@ -3,12 +3,14 @@ import PackageDescription
 
 // GeoStructuralKit — pure-computation core for the field joint-attitude app.
 //
-// This package has NO dependency on UIKit/SwiftUI, CoreMotion, CoreLocation or
-// ARKit. It only consumes plain numbers (quaternions, vectors, angles), so every
-// function here is unit-testable on any platform, including Linux CI.
+// Every computational target here consumes plain numbers (quaternions, vectors,
+// angles), so it is unit-testable on any platform, including Linux CI.
 //
-// The app layer is responsible for talking to the sensors and handing the
-// resulting quaternion / point cloud to this package.
+// Three targets reach outside that: `FieldRecordStore` (SwiftData), `FieldUI`
+// (SwiftUI) and `FieldSensors` (CoreMotion, CoreLocation). Each is gated so the
+// package still builds where the framework does not exist, and in `FieldSensors`
+// the framework-facing code is kept down to reading fields off an object — every
+// judgement it could get wrong lives in a pure function next to it.
 
 let package = Package(
     name: "GeoStructuralKit",
@@ -18,6 +20,7 @@ let package = Package(
         .library(name: "FieldRecord", targets: ["FieldRecord"]),
         .library(name: "FieldRecordStore", targets: ["FieldRecordStore"]),
         .library(name: "FieldSession", targets: ["FieldSession"]),
+        .library(name: "FieldSensors", targets: ["FieldSensors"]),
         .library(name: "FieldUI", targets: ["FieldUI"]),
         .library(name: "FabricAnalysis", targets: ["FabricAnalysis"])
     ],
@@ -67,6 +70,22 @@ let package = Package(
         .testTarget(
             name: "FieldSessionTests",
             dependencies: ["FieldSession", "FieldRecord", "OrientationCore"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
+        // The sensors. Split deliberately: every translation from a framework's numbers
+        // into this package's types is a pure function in `SensorMapping`, compiled and
+        // tested everywhere, while the CoreMotion and CoreLocation files are iOS-only and
+        // contain nothing but field access. What cannot be tested is therefore small
+        // enough to read in one sitting.
+        .target(
+            name: "FieldSensors",
+            dependencies: ["OrientationCore", "FieldRecord"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+        .testTarget(
+            name: "FieldSensorsTests",
+            dependencies: ["FieldSensors", "FieldRecord", "OrientationCore"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 

@@ -795,6 +795,47 @@ def point_azimuth(point):
     return az(D(math.atan2(east, north)))
 
 
+# ---- sensor translation (mirrors FieldSensors/SensorMapping.swift) ----
+
+def sensor_declination(true_heading, magnetic_heading, heading_accuracy):
+    """Declination from one CLHeading, or None when the heading cannot support one.
+
+    Three sentinels, each of which would otherwise be read as a bearing. The middle
+    one is the one that bites: with location services off, trueHeading is -1 while the
+    magnetic heading and the accuracy both look perfectly healthy.
+    """
+    if heading_accuracy < 0 or true_heading < 0 or magnetic_heading < 0:
+        return None
+    # GeoAngle.signedAzimuthDifference: wrap, then fold onto (-180, 180].
+    d = az(true_heading - magnetic_heading)
+    return d - 360.0 if d > 180.0 else d
+
+
+def field_strength(fx, fy, fz):
+    return math.sqrt(fx * fx + fy * fy + fz * fz)
+
+
+def update_interval(hertz):
+    """CoreMotion accepts an interval the hardware cannot deliver and then delivers
+    fewer samples, so the request is clamped to a range the hardware can hold."""
+    return 1.0 / min(max(hertz, 1.0), 100.0)
+
+
+def measurement_blocker(device_motion, authorization):
+    """What stops a measurement. Mirrors SensorAvailability.blocker."""
+    if not device_motion:
+        return "noDeviceMotion"
+    if authorization == "notDetermined":
+        return "locationNotRequested"
+    if authorization in ("denied", "restricted"):
+        return "locationDenied"
+    return None
+
+
+def attitude_reference(authorization):
+    return "trueNorth" if authorization in ("whenInUse", "always") else "magneticNorth"
+
+
 def main():
     # 1. The specified round-trip accuracy: better than 0.01 deg.
     worst_dip = worst_dipdir = 0.0
@@ -1447,6 +1488,49 @@ def main():
         FAILURES.append(
             f"the axial fold should move exactly half of the horizontal trends, moved {moved}"
         )
+
+    # 38. The heading validity table. Each sentinel has to be caught, or a -1 is read as
+    #     a bearing and the declination is wrong by about a degree with nothing to show it.
+    check("declination from a valid pair", sensor_declination(356, 0, 5), -4.0)
+    check("the difference wraps around north", sensor_declination(5, 355, 5), 10.0)
+    for label, args in (
+        ("a negative heading accuracy", (100.0, 104.0, -1.0)),
+        ("no true heading, so no position", (-1.0, 104.0, 5.0)),
+        ("a negative magnetic azimuth", (100.0, -1.0, 5.0)),
+    ):
+        if sensor_declination(*args) is not None:
+            FAILURES.append(f"{label} should give no declination")
+
+    # 39. Field strength is the magnitude, and the requested interval is clamped.
+    check("field strength is the vector magnitude", field_strength(30, 40, 0), 50.0, 1e-12)
+    check("50 Hz is 20 ms", update_interval(50), 0.02, 1e-12)
+    check("an absurd rate is clamped", update_interval(100000), 0.01, 1e-12)
+    check("a zero rate is clamped", update_interval(0), 1.0, 1e-12)
+
+    # 40. What stops a measurement, and the rule that true north is only ever reachable
+    #     while measuring is allowed -- otherwise the block would be decorative, and a
+    #     magnetic-referenced dip direction would be stored as if it were true.
+    expected_blockers = {
+        (False, "always"): "noDeviceMotion",
+        (True, "notDetermined"): "locationNotRequested",
+        (True, "denied"): "locationDenied",
+        (True, "restricted"): "locationDenied",
+        (True, "whenInUse"): None,
+        (True, "always"): None,
+    }
+    for (motion, authorization), expected in expected_blockers.items():
+        got = measurement_blocker(motion, authorization)
+        if got != expected:
+            FAILURES.append(
+                f"blocker for motion={motion} auth={authorization} is {got}, expected {expected}"
+            )
+    for authorization in ("notDetermined", "restricted", "denied", "whenInUse", "always"):
+        blocked = measurement_blocker(True, authorization) is not None
+        reference = attitude_reference(authorization)
+        if blocked and reference != "magneticNorth":
+            FAILURES.append(f"{authorization} is blocked but claims {reference}")
+        if not blocked and reference != "trueNorth":
+            FAILURES.append(f"{authorization} can measure but only reaches {reference}")
 
     print("ISRM class boundaries, for checking against the standard:")
     print_isrm_tables()
