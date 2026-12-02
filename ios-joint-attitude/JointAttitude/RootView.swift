@@ -34,7 +34,9 @@ struct RootView: View {
                 }
         }
         .environment(\.controlSizing, gloved ? .gloved : .standard)
-        .onAppear(perform: bootstrap)
+        // Wrapped rather than passed by reference: `bootstrap` is main-actor isolated, as
+        // everything on a `View` is, and `onAppear` takes a non-isolated closure.
+        .onAppear { bootstrap() }
     }
 
     private var title: String {

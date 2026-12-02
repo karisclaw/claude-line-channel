@@ -1,6 +1,9 @@
 import SwiftUI
 import OrientationCore
 import FieldSession
+// For the `controlSizing` environment value, which is declared in FieldUI even though the
+// `ControlSizing` value it carries lives in FieldSession.
+import FieldUI
 
 /// The attitude as it is right now, large enough to read at arm's length.
 ///

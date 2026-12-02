@@ -51,6 +51,21 @@ brew install xcodegen
 cd ios-joint-attitude && xcodegen generate && open JointAttitude.xcodeproj
 ```
 
+### 在 Mac 上驗證（目前唯一的辦法）
+
+```sh
+cd ios-joint-attitude && ./verify.sh
+```
+
+GitHub 不給這個 repo 分配 macOS runner：Apple 的 CI job 連續兩次排了 15 分鐘、
+完全沒有分配到 runner 就被取消（釘版本與浮動標籤都試過）。
+Linux CI 涵蓋所有 Foundation-only 的 target 與 Python 交叉驗證，
+但**看不到 SwiftData、SwiftUI、CoreMotion、CoreLocation 與 app target**。
+那些東西要等這個腳本在 Mac 上跑才第一次被編譯。
+
+`verify.sh` 做的事與 CI job 完全相同、順序相同，最後印出「只有錯誤」的區塊，
+可以直接整段貼回來。
+
 模擬器沒有任何 device motion，所以模擬器會自動改用合成訊號源
 （固定 42°/137°），整個「靜止→取樣→複查→儲存」流程在模擬器就能按、能看。
 真機則用 CoreMotion 與 CoreLocation。
