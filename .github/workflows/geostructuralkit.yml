@@ -9,7 +9,8 @@
 #              The Swift container gives a known toolchain rather than whatever an
 #              image happens to ship.
 #
-#   apple      Do FieldRecordStore (SwiftData) and FieldUI (SwiftUI) compile at all?
+#   apple      Everything that needs an Apple toolchain, on one runner.
+#              Do FieldRecordStore (SwiftData) and FieldUI (SwiftUI) compile at all?
 #              They are behind `#if canImport(...)`, so on Linux they compile to
 #              nothing and the portable job cannot see them. This is the only job that
 #              can, and they are the least verified code in the project.
@@ -17,12 +18,12 @@
 #              repositories. Drop this job if that matters more than covering those
 #              two modules.
 #
-#   app        Does the iPhone app build at all?
-#              The only job that compiles for iOS, which is the only platform where
-#              FieldSensors' CoreMotion and CoreLocation code exists — `CMMotionManager`
-#              is not available on macOS, so the macOS job compiles that file to nothing.
-#              It generates the Xcode project from project.yml as a developer would, so a
-#              change that breaks the project fails here rather than on someone's machine.
+#              And does the iPhone app build? That part is also the only thing that
+#              compiles for iOS, where FieldSensors' CoreMotion and CoreLocation code
+#              lives; it generates the Xcode project from project.yml as a developer
+#              would, so a change that breaks the project fails here rather than on
+#              someone's machine. Both halves run on one runner because Apple runners
+#              are the scarce resource.
 #
 #   reference  Does the Python cross-check still agree with the Swift?
 #              Every formula in the package was verified against
@@ -102,17 +103,26 @@ jobs:
           exit "$status"
 
   apple:
-    name: macOS — everything, including SwiftData and SwiftUI
-    # macos-15 for Xcode 16: the macos-14 image's default Xcode is 15.x, whose Swift
-    # cannot read a tools-version 6.0 manifest.
-    runs-on: macos-15
+    name: Apple — package tests and the iOS app
+    # NOT pinned to a version. A run pinned to `macos-15` sat unscheduled for fifteen
+    # minutes and was cancelled with no runner ever assigned, months after the same label
+    # had worked — a pinned image that loses capacity looks exactly like a hang. The
+    # floating label follows whatever image is actually being served, and the toolchain
+    # step prints what that turned out to be.
+    runs-on: macos-latest
+    # Apple runners are the scarce resource here, so a stuck job gives up rather than
+    # holding one for the default six hours.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
+      # Printed before anything else. The package needs Xcode 16 or newer: its manifest is
+      # tools-version 6.0, which an older Swift cannot even parse. If this job fails for
+      # want of a newer compiler, this line is the answer.
       - name: Toolchain
-        run: swift --version
+        run: swift --version && xcodebuild -version
 
-      - name: Build
+      - name: Build the package
         working-directory: ios-joint-attitude/GeoStructuralKit
         run: swift build --build-tests
 
@@ -127,10 +137,10 @@ jobs:
         working-directory: ios-joint-attitude/GeoStructuralKit
         run: swift build --build-tests -Xswiftc -continue-building-after-errors
 
-      # XCTest prints a line per test, so a failing run buries its eleven interesting
-      # lines in three hundred. Repeat just those at the end, where they can be read
-      # without scrolling the whole log.
-      - name: Test
+      # XCTest prints a line per test, so a failing run buries its few interesting lines
+      # in three hundred. Repeat just those at the end, where they can be read without
+      # scrolling the whole log.
+      - name: Test the package
         working-directory: ios-joint-attitude/GeoStructuralKit
         run: |
           set +e
@@ -143,27 +153,25 @@ jobs:
           fi
           exit "$status"
 
-  app:
-    name: iOS app — builds for the simulator
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Toolchain
-        run: swift --version && xcodebuild -version
-
+      # The app build runs even when the steps above failed. It is the only thing that
+      # compiles for iOS — `CMMotionManager` does not exist on macOS, so `FieldSensors`
+      # compiles to nothing in the steps above — and getting one runner to report both
+      # sets of errors beats queueing for a second one to find the other half.
       - name: Install XcodeGen
+        if: ${{ !cancelled() }}
         run: brew install xcodegen
 
       # Exactly what a developer runs. The project file is generated, not committed, so
       # this is also the check that project.yml still describes a buildable app.
-      - name: Generate the project
+      - name: Generate the Xcode project
+        if: ${{ !cancelled() }}
         working-directory: ios-joint-attitude
         run: xcodegen generate
 
       # xcodebuild prints thousands of lines, and the log is only readable here in
       # fixed-size chunks from the end, so on a failure the errors are repeated last.
-      - name: Build
+      - name: Build the iOS app
+        if: ${{ !cancelled() }}
         working-directory: ios-joint-attitude
         run: |
           set +e

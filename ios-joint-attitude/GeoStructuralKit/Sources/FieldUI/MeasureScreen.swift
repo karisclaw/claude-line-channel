@@ -85,15 +85,25 @@ public struct PrimaryActionButton: View {
     @Environment(\.controlSizing) private var sizing
 
     public let stage: MeasurementRecorder.Stage
-    public let action: () -> Void
 
-    public init(stage: MeasurementRecorder.Stage, action: @escaping () -> Void) {
+    /// Main-actor isolated, because that is what a button's action is.
+    ///
+    /// Spelled out rather than left to the default: the caller's handler lives on a
+    /// `@MainActor` model, and in language mode 6 handing a main-actor function to a
+    /// plain `() -> Void` parameter is an error, not a warning. SwiftUI's own
+    /// parameters accept one only because `View` is `@preconcurrency`; this type is
+    /// not, so it has to say what it means.
+    public let action: @MainActor () -> Void
+
+    public init(stage: MeasurementRecorder.Stage, action: @escaping @MainActor () -> Void) {
         self.stage = stage
         self.action = action
     }
 
     public var body: some View {
-        Button(action: action) {
+        // Wrapped in a closure literal rather than passed straight in: `Button` takes a
+        // non-isolated action, and a literal written here is already on the main actor.
+        Button(action: { action() }) {
             Text(label)
                 .font(.system(size: 24 * sizing.textScale, weight: .bold))
                 .frame(maxWidth: .infinity)
@@ -180,15 +190,15 @@ public struct MeasureScreen: View {
     @Environment(\.controlSizing) private var sizing
 
     public let stage: MeasurementRecorder.Stage
-    public let onPress: () -> Void
-    public let onDiscard: () -> Void
-    public let onConfirmOnScreen: () -> Void
+    public let onPress: @MainActor () -> Void
+    public let onDiscard: @MainActor () -> Void
+    public let onConfirmOnScreen: @MainActor () -> Void
 
     public init(
         stage: MeasurementRecorder.Stage,
-        onPress: @escaping () -> Void,
-        onDiscard: @escaping () -> Void,
-        onConfirmOnScreen: @escaping () -> Void
+        onPress: @escaping @MainActor () -> Void,
+        onDiscard: @escaping @MainActor () -> Void,
+        onConfirmOnScreen: @escaping @MainActor () -> Void
     ) {
         self.stage = stage
         self.onPress = onPress
@@ -216,13 +226,13 @@ public struct MeasureScreen: View {
             VStack(spacing: sizing.spacingPoints) {
                 if case .review(let pending) = stage {
                     if pending.requiresALook {
-                        Button("看過了，仍要儲存", action: onConfirmOnScreen)
+                        Button("看過了，仍要儲存") { onConfirmOnScreen() }
                             .font(.system(size: 20 * sizing.textScale, weight: .semibold))
                             .frame(maxWidth: .infinity)
                             .frame(height: sizing.minimumTouchTargetPoints)
                             .buttonStyle(.bordered)
                     }
-                    Button("丟棄", action: onDiscard)
+                    Button("丟棄") { onDiscard() }
                         .font(.system(size: 20 * sizing.textScale))
                         .frame(maxWidth: .infinity)
                         .frame(height: sizing.minimumTouchTargetPoints)
@@ -234,6 +244,8 @@ public struct MeasureScreen: View {
             .padding(.bottom, sizing.spacingPoints)
         }
         .onExternalTrigger(perform: onPress)
+        // `onPress` is main-actor; `onExternalTrigger` takes a main-actor handler for the
+        // same reason, and bridges it to SwiftUI's non-isolated key-press callback there.
     }
 }
 #endif

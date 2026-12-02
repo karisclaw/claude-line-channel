@@ -53,11 +53,20 @@ public extension View {
     /// The action is called once per key-down. Debouncing is **not** done here: the
     /// recorder debounces with the press timestamp, so that a repeat is judged by the
     /// same rule whether it came from a key, the screen, or a test.
-    func onExternalTrigger(perform action: @escaping () -> Void) -> some View {
+    ///
+    /// The handler is `@MainActor`, matching what it actually is — the caller's is a method
+    /// on a main-actor model — and the bridge to SwiftUI's non-isolated key-press callback
+    /// is made explicit below rather than left to an implicit conversion that language
+    /// mode 6 rejects.
+    func onExternalTrigger(perform action: @escaping @MainActor () -> Void) -> some View {
         #if os(iOS) || os(macOS) || os(visionOS)
         return self.onKeyPress(phases: .down) { press in
             guard ExternalTriggerKey.keys.contains(press.key) else { return .ignored }
-            action()
+            // SwiftUI delivers key presses on the main actor but types the callback as
+            // non-isolated, so the isolation has to be asserted rather than proved. If
+            // that ever stopped being true this would trap loudly, which is the right
+            // failure for a trigger that must not fire off the main actor.
+            MainActor.assumeIsolated { action() }
             return .handled
         }
         #else
