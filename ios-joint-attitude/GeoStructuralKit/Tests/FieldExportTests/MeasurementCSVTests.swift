@@ -38,7 +38,7 @@ final class CSVEscapingTests: XCTestCase {
     /// silently became two and every column after it was wrong. Both halves now work in
     /// Unicode scalars, which is the level a byte-oriented format is defined at.
     func testAFieldContainingCRLFIsQuotedAndSurvives() {
-        XCTAssertEqual(CSV.escape("before\r\nafter"), ""before\r\nafter"")
+        XCTAssertEqual(CSV.escape("before\r\nafter"), "\"before\r\nafter\"")
         XCTAssertEqual(
             CSV.parse(CSV.document(header: ["note"], rows: [["before\r\nafter"]])),
             [["note"], ["before\r\nafter"]]
