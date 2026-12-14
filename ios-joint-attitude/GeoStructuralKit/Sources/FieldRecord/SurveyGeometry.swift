@@ -119,6 +119,22 @@ public enum SurveyGeometry: Equatable, Sendable, Codable {
     case selective
 
     /// Which correction applies to this geometry.
+    /// The kind of survey, without its parameters.
+    ///
+    /// For an exported column and for a label on screen. The parameters a bias correction
+    /// needs — a scanline's trend and length, a window's area — are deliberately not
+    /// folded in: they belong in their own table, not squeezed into one cell.
+    public var kindName: String {
+        switch self {
+        case .scanline: "scanline"
+        case .borehole: "borehole"
+        case .window: "window"
+        case .traceMap: "traceMap"
+        case .surfaceModel: "surfaceModel"
+        case .selective: "selective"
+        }
+    }
+
     public var biasCorrectionMethod: BiasCorrectionMethod {
         switch self {
         case .scanline, .borehole, .window, .traceMap: .terzaghi

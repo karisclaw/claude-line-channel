@@ -21,6 +21,7 @@ let package = Package(
         .library(name: "FieldRecordStore", targets: ["FieldRecordStore"]),
         .library(name: "FieldSession", targets: ["FieldSession"]),
         .library(name: "FieldSensors", targets: ["FieldSensors"]),
+        .library(name: "FieldExport", targets: ["FieldExport"]),
         .library(name: "FieldUI", targets: ["FieldUI"]),
         .library(name: "FabricAnalysis", targets: ["FabricAnalysis"])
     ],
@@ -86,6 +87,20 @@ let package = Package(
         .testTarget(
             name: "FieldSensorsTests",
             dependencies: ["FieldSensors", "FieldRecord", "OrientationCore"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
+        // D: getting the data back off the phone. Foundation only and fully tested,
+        // because an export that shifts one column is worse than no export at all and the
+        // damage is found months later in somebody's spreadsheet.
+        .target(
+            name: "FieldExport",
+            dependencies: ["OrientationCore", "FieldRecord"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+        .testTarget(
+            name: "FieldExportTests",
+            dependencies: ["FieldExport", "FieldRecord", "OrientationCore"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 

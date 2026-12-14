@@ -19,6 +19,7 @@ struct RootView: View {
     @Query(sort: \StoredProject.createdAt) private var projects: [StoredProject]
 
     @State private var model: MeasureFlowModel?
+    @State private var station: StoredStation?
     @State private var gloved = false
 
     var body: some View {
@@ -27,6 +28,19 @@ struct RootView: View {
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        if let station {
+                            // The list is one tap from the button, not buried: checking
+                            // the last reading is something done constantly at an outcrop,
+                            // and an export that takes four taps to find is an export
+                            // nobody uses until they are back at the office.
+                            NavigationLink {
+                                MeasurementListView(station: station)
+                            } label: {
+                                Label("紀錄", systemImage: "list.bullet")
+                            }
+                        }
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Toggle("手套", isOn: $gloved)
                             .toggleStyle(.button)
@@ -112,6 +126,7 @@ struct RootView: View {
             }
         )
 
+        self.station = station
         self.model = model
         model.start()
     }

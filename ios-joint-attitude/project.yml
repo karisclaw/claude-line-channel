@@ -43,6 +43,8 @@ targets:
       - package: GeoStructuralKit
         product: FieldSensors
       - package: GeoStructuralKit
+        product: FieldExport
+      - package: GeoStructuralKit
         product: FieldUI
     info:
       path: JointAttitude/Info.plist
