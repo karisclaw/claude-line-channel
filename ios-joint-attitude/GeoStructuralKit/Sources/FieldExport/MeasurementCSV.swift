@@ -52,7 +52,7 @@ public enum MeasurementCSV {
         Column("project") { _, context in context.projectName ?? "" },
         Column("station") { _, context in context.stationName ?? "" },
         Column("measurement_id") { record, _ in record.id.uuidString },
-        Column("timestamp_iso8601") { record, _ in isoFormatter.string(from: record.timestamp) },
+        Column("timestamp_iso8601") { record, _ in iso8601(record.timestamp) },
         Column("mode") { record, _ in record.mode.rawValue },
         // Nothing in a dip/dip-direction pair reveals the convention that produced it, so
         // the version travels with every row.
@@ -218,9 +218,17 @@ public enum MeasurementCSV {
             .joined(separator: "-")
     }
 
-    private static let isoFormatter: ISO8601DateFormatter = {
+    /// A fresh formatter per call rather than one shared instance.
+    ///
+    /// `ISO8601DateFormatter` is a class and not `Sendable`, so a `static let` holding one
+    /// is rejected outright in language mode 6. Asserting it safe with
+    /// `nonisolated(unsafe)` would most likely hold — Foundation's formatters are
+    /// documented as thread-safe for formatting — but an export runs once per share over a
+    /// few hundred rows at most, so an allocation per row buys correctness that needs no
+    /// argument to defend.
+    private static func iso8601(_ date: Date) -> String {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
-        return formatter
-    }()
+        return formatter.string(from: date)
+    }
 }
