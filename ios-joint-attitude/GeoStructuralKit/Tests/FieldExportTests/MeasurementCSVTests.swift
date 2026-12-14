@@ -27,15 +27,22 @@ final class CSVEscapingTests: XCTestCase {
             ["節理", "安山岩，風化", "測站 ST-01"]
         ]
         let document = CSV.document(header: ["a", "b", "c"], rows: awkward)
-        let parsed = CSV.parse(document)
+        XCTAssertEqual(CSV.parse(document), [["a", "b", "c"]] + awkward)
+    }
 
-        XCTAssertEqual(parsed.first, ["a", "b", "c"])
-        // A bare CR inside a field is normalized to a row break by any reader, so that one
-        // row is checked for its first and last fields rather than byte-for-byte.
-        XCTAssertEqual(parsed.count, awkward.count + 1)
-        XCTAssertEqual(parsed[1], awkward[0])
-        XCTAssertEqual(parsed[2], awkward[1])
-        XCTAssertEqual(parsed[4], awkward[3])
+    /// The bug this whole round trip existed to find.
+    ///
+    /// `"\r\n"` is a **single** `Character` in Swift — one extended grapheme cluster — so
+    /// `field.contains("\r")` is false for a field holding a Windows line ending. The
+    /// writer let it through unquoted and the parser never saw a row break, so one row
+    /// silently became two and every column after it was wrong. Both halves now work in
+    /// Unicode scalars, which is the level a byte-oriented format is defined at.
+    func testAFieldContainingCRLFIsQuotedAndSurvives() {
+        XCTAssertEqual(CSV.escape("before\r\nafter"), ""before\r\nafter"")
+        XCTAssertEqual(
+            CSV.parse(CSV.document(header: ["note"], rows: [["before\r\nafter"]])),
+            [["note"], ["before\r\nafter"]]
+        )
     }
 
     /// Excel on Windows reads a BOM-less UTF-8 file as the system code page, which turns

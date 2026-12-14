@@ -16,11 +16,14 @@ public enum CSV {
     /// lithology description like `"andesite" of the old survey`. Getting this wrong does
     /// not fail loudly — it shifts every later column of that one row, which is the kind
     /// of corruption found months later in a spreadsheet.
+    /// Tested over scalars, not characters. `"\r\n"` is a **single** `Character` in Swift
+    /// — one extended grapheme cluster — so `field.contains("\r")` is false for a field
+    /// containing a Windows line ending, and the field goes out unquoted with a raw CRLF
+    /// inside it, splitting one row into two. The round-trip test is what found this.
     public static func escape(_ field: String) -> String {
-        let needsQuoting = field.contains(",")
-            || field.contains("\"")
-            || field.contains("\n")
-            || field.contains("\r")
+        let needsQuoting = field.unicodeScalars.contains { scalar in
+            scalar == "," || scalar == "\"" || scalar == "\n" || scalar == "\r"
+        }
         guard needsQuoting else { return field }
         return "\"" + field.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
@@ -51,19 +54,17 @@ public enum CSV {
     /// Only as complete as the round-trip tests need, which is to say: quoted fields,
     /// doubled quotes, and embedded commas and newlines.
     public static func parse(_ text: String) -> [[String]] {
-        var input = Substring(text)
-        if input.first == "\u{FEFF}" { input = input.dropFirst() }
-
         var rows: [[String]] = []
         var fields: [String] = []
-        var field = ""
+        var field = String.UnicodeScalarView()
         var inQuotes = false
-        var iterator = input.makeIterator()
-        var pending: Character?
+        var iterator = text.unicodeScalars.makeIterator()
+        var pending: Unicode.Scalar?
+        var atStart = true
 
         func endField() {
-            fields.append(field)
-            field = ""
+            fields.append(String(field))
+            field = String.UnicodeScalarView()
         }
         func endRow() {
             endField()
@@ -71,13 +72,19 @@ public enum CSV {
             fields = []
         }
 
-        while let character = pending ?? iterator.next() {
+        while let scalar = pending ?? iterator.next() {
             pending = nil
 
+            if atStart {
+                atStart = false
+                // A leading BOM belongs to the file, not to the first column's name.
+                if scalar == "\u{FEFF}" { continue }
+            }
+
             if inQuotes {
-                if character == "\"" {
+                if scalar == "\"" {
                     // A quote inside a quoted field is either an escaped quote or the end
-                    // of the field; only the next character says which.
+                    // of the field; only the next scalar says which.
                     if let next = iterator.next() {
                         if next == "\"" {
                             field.append("\"")
@@ -89,12 +96,12 @@ public enum CSV {
                         inQuotes = false
                     }
                 } else {
-                    field.append(character)
+                    field.append(scalar)
                 }
                 continue
             }
 
-            switch character {
+            switch scalar {
             case "\"" where field.isEmpty:
                 inQuotes = true
             case ",":
@@ -106,7 +113,7 @@ public enum CSV {
             case "\n":
                 endRow()
             default:
-                field.append(character)
+                field.append(scalar)
             }
         }
 
