@@ -23,12 +23,17 @@ private func cluster(
         let fraction = (Double(index) + 0.5) / Double(count)
         let theta = GeoAngle.radians(fromDegrees: spreadDegrees) * fraction.squareRoot()
         let phi = golden * Double(index)
-        let tilted = Vector3(
-            axis.x * cos(theta) + (u.x * cos(phi) + v.x * sin(phi)) * sin(theta),
-            axis.y * cos(theta) + (u.y * cos(phi) + v.y * sin(phi)) * sin(theta),
-            axis.z * cos(theta) + (u.z * cos(phi) + v.z * sin(phi)) * sin(theta)
-        )
-        return tilted.normalized!
+        // Broken into named steps for the same reason as the seeding above: three long
+        // arithmetic expressions inside one initializer call is enough to stall the
+        // type-checker.
+        let along: Double = cos(theta)
+        let across: Double = sin(theta)
+        let cosPhi: Double = cos(phi)
+        let sinPhi: Double = sin(phi)
+        let x: Double = axis.x * along + (u.x * cosPhi + v.x * sinPhi) * across
+        let y: Double = axis.y * along + (u.y * cosPhi + v.y * sinPhi) * across
+        let z: Double = axis.z * along + (u.z * cosPhi + v.z * sinPhi) * across
+        return Vector3(x, y, z).normalized!
     }
 }
 

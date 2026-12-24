@@ -163,9 +163,12 @@ public enum FuzzyAxialClustering {
             iterations += 1
 
             let updated = membership(of: units, to: centroids, fuzziness: parameters.fuzziness)
-            let movement = zip(memberships.joined(), updated.joined())
-                .map { abs($0 - $1) }
-                .max() ?? 0
+            var movement = 0.0
+            for cluster in 0..<clusterCount {
+                for index in 0..<units.count {
+                    movement = max(movement, abs(memberships[cluster][index] - updated[cluster][index]))
+                }
+            }
             memberships = updated
 
             // Recompute each centroid from its weighted tensor. A cluster that has lost
@@ -266,12 +269,26 @@ public enum FuzzyAxialClustering {
     ) -> [Vector3] {
         // Fewer than two axes has no density field; there is also nothing to cluster.
         guard axes.count >= 2 else { return Array(axes.prefix(clusterCount)) }
-        let ranked = axes.indices
-            .map { (index: $0, value: KambDensity.density(at: axes[$0], of: axes) ?? 0) }
-            .sorted { lhs, rhs in
-                // Ties broken by index so the result cannot depend on sort stability.
-                lhs.value == rhs.value ? lhs.index < rhs.index : lhs.value > rhs.value
-            }
+
+        // Written out rather than chained. A `map` producing a labelled tuple, followed by
+        // a `sorted` whose closure holds a ternary, is the shape that made the compiler
+        // give up: "unable to type-check this expression in reasonable time". Every type
+        // here is now stated, which also cut the module's build from three minutes.
+        struct Ranked {
+            let index: Int
+            let value: Double
+        }
+        var ranked: [Ranked] = []
+        ranked.reserveCapacity(axes.count)
+        for index in axes.indices {
+            let value: Double = KambDensity.density(at: axes[index], of: axes) ?? 0
+            ranked.append(Ranked(index: index, value: value))
+        }
+        // Ties broken by index so the result cannot depend on sort stability.
+        ranked.sort { (lhs: Ranked, rhs: Ranked) -> Bool in
+            if lhs.value != rhs.value { return lhs.value > rhs.value }
+            return lhs.index < rhs.index
+        }
 
         var seeds: [Vector3] = []
         var separation = parameters.minimumSeedSeparation
