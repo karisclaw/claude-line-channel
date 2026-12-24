@@ -836,6 +836,82 @@ def attitude_reference(authorization):
     return "trueNorth" if authorization in ("whenInUse", "always") else "magneticNorth"
 
 
+# ---- axial clustering (mirrors FabricAnalysis/AxialClustering.swift) ----
+
+def axial_dissimilarity(a, b):
+    """sin of the axial angle: 0 for parallel AND antiparallel, 1 at 90 degrees."""
+    c = clamp(dot(norm(a), norm(b)), -1.0, 1.0)
+    return math.sqrt(max(0.0, 1.0 - c * c))
+
+
+def weighted_tensor(axes, weights):
+    t = [[0.0] * 3 for _ in range(3)]
+    for u, w in zip(axes, weights):
+        if w <= 0:
+            continue
+        u = norm(u)
+        for i in range(3):
+            for j in range(3):
+                t[i][j] += w * u[i] * u[j]
+    return t
+
+
+def fcm_membership(axes, centroids, m):
+    """mu_ik = 1 / sum_j (d_ik/d_jk)^(2/(m-1)), with coincidence handled."""
+    exponent = 2.0 / (m - 1.0)
+    out = [[0.0] * len(axes) for _ in centroids]
+    for k, u in enumerate(axes):
+        d = [axial_dissimilarity(u, c) for c in centroids]
+        near = [i for i, value in enumerate(d) if value <= 1e-12]
+        if near:
+            for i in near:
+                out[i][k] = 1.0 / len(near)
+            continue
+        inv = [(1.0 / value) ** exponent for value in d]
+        total = sum(inv)
+        for i in range(len(centroids)):
+            out[i][k] = inv[i] / total
+    return out
+
+
+def fcm_objective(axes, centroids, memberships, m):
+    """J = sum_i sum_k mu^m * sin^2(theta) -- the objective BOTH steps minimize."""
+    total = 0.0
+    for i, c in enumerate(centroids):
+        for k, u in enumerate(axes):
+            d = axial_dissimilarity(u, c)
+            total += (memberships[i][k] ** m) * d * d
+    return total
+
+
+def fcm_centroids(axes, memberships, m):
+    out = []
+    for row in memberships:
+        weights = [value ** m for value in row]
+        out.append(norm(jacobi(weighted_tensor(axes, weights))[0][1]))
+    return out
+
+
+def planted_cluster(axis, spread_deg, count):
+    """Golden-angle spiral inside a cone about `axis`. Deterministic."""
+    axis = norm(axis)
+    reference = (1.0, 0.0, 0.0) if abs(axis[0]) < 0.9 else (0.0, 1.0, 0.0)
+    u = norm(cross(reference, axis))
+    v = cross(axis, u)
+    golden = math.pi * (3 - math.sqrt(5))
+    out = []
+    for index in range(count):
+        fraction = (index + 0.5) / count
+        theta = R(spread_deg) * math.sqrt(fraction)
+        phi = golden * index
+        out.append(norm(tuple(
+            axis[i] * math.cos(theta)
+            + (u[i] * math.cos(phi) + v[i] * math.sin(phi)) * math.sin(theta)
+            for i in range(3)
+        )))
+    return out
+
+
 def main():
     # 1. The specified round-trip accuracy: better than 0.01 deg.
     worst_dip = worst_dipdir = 0.0
@@ -1531,6 +1607,69 @@ def main():
             FAILURES.append(f"{authorization} is blocked but claims {reference}")
         if not blocked and reference != "trueNorth":
             FAILURES.append(f"{authorization} can measure but only reaches {reference}")
+
+    # 41. The axial dissimilarity is |sin(theta)|, and is blind to the sign of either axis.
+    for degrees in (0.0, 10.0, 30.0, 45.0, 60.0, 90.0, 120.0, 170.0, 180.0):
+        a = (1.0, 0.0, 0.0)
+        b = (math.cos(R(degrees)), math.sin(R(degrees)), 0.0)
+        check(f"axial dissimilarity at {degrees:g} deg",
+              axial_dissimilarity(a, b), abs(math.sin(R(degrees))), 1e-12)
+    pole = normal_from_plane(42.0, 137.0)
+    check("a pole against itself", axial_dissimilarity(pole, pole), 0.0, 1e-12)
+    check("a pole against its opposite", axial_dissimilarity(pole, neg(pole)), 0.0, 1e-12)
+
+    # 42. **The claim the whole algorithm rests on.** Fuzzy c-means only converges because
+    #     both of its steps minimize ONE objective. Here the distance is sin(theta) and the
+    #     centroid is the weighted orientation tensor's principal eigenvector, and those are
+    #     the same objective seen twice: maximizing sum mu^m (u.c)^2 IS minimizing
+    #     sum mu^m sin^2(theta). If the distance were 1 - |u.c| instead -- an equally
+    #     reasonable axial dissimilarity -- it would NOT pair with the tensor step, and the
+    #     two updates would pull against each other. Checked by interleaving the steps and
+    #     requiring the objective never to rise.
+    planted = (
+        planted_cluster(normal_from_plane(80.0, 30.0), 12.0, 30)
+        + planted_cluster(normal_from_plane(75.0, 150.0), 12.0, 30)
+        + planted_cluster(normal_from_plane(20.0, 270.0), 12.0, 30)
+    )
+    centroids = [planted[0], planted[30], planted[60]]
+    history = []
+    for _ in range(25):
+        memberships = fcm_membership(planted, centroids, 2.0)
+        history.append(fcm_objective(planted, centroids, memberships, 2.0))
+        centroids = fcm_centroids(planted, memberships, 2.0)
+        history.append(fcm_objective(planted, centroids, memberships, 2.0))
+    for earlier, later in zip(history, history[1:]):
+        if later > earlier + 1e-9:
+            FAILURES.append(
+                f"the objective rose from {earlier:.12f} to {later:.12f}: the distance and "
+                f"the centroid step are not minimizing the same thing"
+            )
+            break
+
+    # 43. With that pairing, three planted sets come back. Also checked with half the input
+    #     axes negated, which must change nothing: u and -u are one datum, and an arithmetic
+    #     mean anywhere would send them to zero.
+    def recover(axes):
+        cents = [axes[0], axes[30], axes[60]]
+        for _ in range(60):
+            memb = fcm_membership(axes, cents, 2.0)
+            cents = fcm_centroids(axes, memb, 2.0)
+        return cents
+
+    for label, sample in (
+        ("as measured", planted),
+        ("half of them flipped",
+         [neg(u) if i % 2 == 0 else u for i, u in enumerate(planted)]),
+    ):
+        found = recover(sample)
+        for dip, dipdir in ((80.0, 30.0), (75.0, 150.0), (20.0, 270.0)):
+            truth = normal_from_plane(dip, dipdir)
+            closest = min(D(math.acos(clamp(abs(dot(norm(c), truth)), 0.0, 1.0))) for c in found)
+            if closest > 5.0:
+                FAILURES.append(
+                    f"{label}: no centroid within 5 deg of {dip:g}/{dipdir:g} "
+                    f"(closest {closest:.2f} deg)"
+                )
 
     print("ISRM class boundaries, for checking against the standard:")
     print_isrm_tables()
