@@ -1,2 +1,10 @@
 node_modules/
 *.bak
+
+# Swift package build artifacts (ios-joint-attitude)
+.build/
+.swiftpm/
+*.xcuserdatad
+ios-joint-attitude/JointAttitude.xcodeproj/
+ios-joint-attitude/JointAttitude/Info.plist
+ios-joint-attitude/build/
