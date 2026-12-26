@@ -4,13 +4,6 @@
 #
 #     cd ios-joint-attitude && ./verify.sh
 #
-# This exists because GitHub would not give this repository a macOS runner: the Apple CI
-# job sat fifteen minutes with no runner assigned and was cancelled, twice, with both a
-# pinned and a floating image label. Linux CI covers the Foundation-only targets and the
-# Python cross-check, which is most of the package — but it cannot see SwiftData, SwiftUI,
-# CoreMotion, CoreLocation or the app target at all. Those compile for the first time
-# whenever this script is run on a Mac.
-#
 # It does exactly what the CI job does, in the same order, and ends with an errors-only
 # summary, so its output can be pasted back as-is.
 

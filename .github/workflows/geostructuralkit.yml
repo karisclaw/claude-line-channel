@@ -214,7 +214,13 @@ jobs:
             > uitest.log 2>&1
           status=$?
           grep -E "error:|Test Case|Executed [0-9]+ test|TEST (FAILED|SUCCEEDED)" uitest.log | tail -60
-          ls -l pictures
+          # Small copies in the log itself, for reading a build where the artifacts
+          # cannot be downloaded. Invented data only.
+          for picture in pictures/*.png; do
+            sips -s format jpeg -s formatOptions 55 --resampleWidth 390 "$picture" \
+              --out /tmp/small.jpg > /dev/null
+            echo "PICTURE $(basename "$picture" .png) $(base64 -i /tmp/small.jpg | tr -d '\n')"
+          done
           exit "$status"
 
       - uses: actions/upload-artifact@v4

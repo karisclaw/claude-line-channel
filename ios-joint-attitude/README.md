@@ -10,19 +10,18 @@
 |---|---|---|
 | **A1** | 位態座標轉換核心 + 單元測試 | ✅ 完成 |
 | **A2** | 取樣、靜止偵測、磁干擾品管、校正流程 | ✅ 演算法完成 |
-| **A2b** | **App 外殼 + 感測器接線（CoreMotion / CoreLocation）** | ✅ 完成，**待真機驗證** |
+| **A2b** | **App 外殼 + 感測器接線（CoreMotion / CoreLocation）** | ✅ 模擬器測試通過，**待真機比對** |
 | A3 | LiDAR 非接觸式量測（ARKit + RANSAC） | 尚未開始 |
 | **B1** | 資料模型（值型別 + SwiftData） | ✅ 完成，待檢視 |
 | **B2** | 野外紀錄流程（單手、手套模式、外接鍵） | ✅ 完成，待檢視 |
 | **C1** | 投影與等值線（Schmidt/Wulff、Kamb 密度） | ✅ 完成，待檢視 |
-| C2 | 分組演算法（fuzzy c-means、密度法、K 的決定） | 尚未開始 |
+| **C2** | 分組演算法（fuzzy c-means、K 的決定） | ✅ 完成 |
 | C3 | 每組統計（Fisher、Woodcock、Terzaghi、DFN 參數） | 尚未開始 |
-| C4 | 圖形（立體投影、玫瑰圖、Woodcock 圖） | 尚未開始 |
-| D | 匯出（CSV/GeoJSON/KML/PDF/zip） | 尚未開始 |
+| C4 | 圖形（立體投影、玫瑰圖、Woodcock 圖） | 立體投影 ✅，其餘尚未開始 |
+| D | 匯出（CSV/GeoJSON/KML/PDF/zip） | CSV ✅，其餘尚未開始 |
 
-分階段交付，每階段結束停下來檢視。**目前停在 A2b 結束**。
-在此之前這個 repo 沒有 app，只有一包函式庫；現在有一個會跑的 iPhone app，
-但**它量到的姿態還沒有被任何人在真機上確認過方向是對的**（見下方「真機驗收」）。
+**要裝到 iPhone，看 [docs/INSTALL.md](docs/INSTALL.md)。**
+
 A1 的六個地質慣例問題已確認，決策紀錄在 `docs/conventions.md`。
 
 ## 結構
@@ -51,41 +50,19 @@ brew install xcodegen
 cd ios-joint-attitude && xcodegen generate && open JointAttitude.xcodeproj
 ```
 
-### 在 Mac 上驗證（目前唯一的辦法）
-
-```sh
-cd ios-joint-attitude && ./verify.sh
-```
-
-GitHub 不給這個 repo 分配 macOS runner：Apple 的 CI job 連續兩次排了 15 分鐘、
-完全沒有分配到 runner 就被取消（釘版本與浮動標籤都試過）。
-Linux CI 涵蓋所有 Foundation-only 的 target 與 Python 交叉驗證，
-但**看不到 SwiftData、SwiftUI、CoreMotion、CoreLocation 與 app target**。
-那些東西要等這個腳本在 Mac 上跑才第一次被編譯。
-
-`verify.sh` 做的事與 CI job 完全相同、順序相同，最後印出「只有錯誤」的區塊，
-可以直接整段貼回來。
+在 Mac 上一次跑完所有檢查：`./verify.sh`。CI 也做同樣的事，另外在模擬器裡把 app
+從頭到尾操作一遍，並產出未簽章的安裝檔。
 
 模擬器沒有任何 device motion，所以模擬器會自動改用合成訊號源
 （固定 42°/137°），整個「靜止→取樣→複查→儲存」流程在模擬器就能按、能看。
 真機則用 CoreMotion 與 CoreLocation。
 
-## ⚠️ 真機驗收（還沒做）
+## 姿態方向的檢查
 
-`CMAttitude.quaternion` 這裡**假定**是 device→reference 旋轉，與本套件 `Quaternion`
-的方向一致。如果反了，每一筆姿態都會是共軛——而且在最容易測的那個姿勢
-（手機平放、方正）看不出來，因為那裡四元數與其共軛幾乎相同。
+`CMAttitude.quaternion` 假定是 device→reference 旋轉。若是反的，把裝置座標的重力向量
+轉到世界座標就不會朝下（傾斜時差數十度），所以 app 每一筆都檢查，連續不符就停用量測。
 
-所以要在**傾斜且不對稱**的姿勢下驗：把手機背面平貼在一面方向已知的陡壁上，看即時讀數。
-
-- 正確：傾角 ≈ 90°，傾向 ≈ 該壁面朝向
-- 共軛：傾向被鏡射，且誤差隨傾斜加大
-
-**這是真機上要做的第一件事，在相信任何量測之前。**
-
-`GeoStructuralKit` 不 import UIKit、SwiftUI、CoreMotion、CoreLocation 或 ARKit，
-只吃四元數、向量與角度這些純數字。App 層負責跟感測器打交道，
-把結果餵進來。因此整包可以在任何平台（含 Linux CI）跑測試。
+這個檢查管不到方位：繞鉛直軸轉動不會改變重力方向。**傾向仍要用羅盤比對。**
 
 ## C1 已實作
 

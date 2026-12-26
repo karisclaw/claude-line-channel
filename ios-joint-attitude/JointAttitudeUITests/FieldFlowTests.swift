@@ -66,11 +66,11 @@ final class FieldFlowTests: XCTestCase {
                 .firstMatch.waitForExistence(timeout: 20)
         )
         picture("5-analysis")
-        app.swipeUp()
-        XCTAssertTrue(
-            app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '第 3 組'"))
-                .firstMatch.waitForExistence(timeout: 5)
-        )
+        // The list only builds the rows near the screen, so scroll until it is there.
+        let third = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '第 3 組'"))
+            .firstMatch
+        for _ in 0..<4 where !third.exists { app.swipeUp(velocity: .slow) }
         picture("6-sets")
+        XCTAssertTrue(third.exists)
     }
 }
