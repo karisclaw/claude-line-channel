@@ -13,17 +13,30 @@ import FieldRecord
 //
 // ## Why each model holds one blob plus a few loose columns
 //
-// Every model stores its value type — `ProjectRecord`, `StationRecord`,
-// `MeasurementRecord` — as a single Codable attribute, and that attribute is the only
-// source of truth. A handful of fields are then *copied* alongside it as plain columns,
-// purely so `#Predicate` and sort descriptors have something to work on, since a
-// predicate cannot reach inside an encoded blob.
+// Every model stores its value type as **encoded JSON**, and that blob is the only source
+// of truth. It is a `Data` column rather than a Codable attribute on purpose: SwiftData
+// takes a Codable struct apart into its own composite columns, which does not cope with
+// enums that carry values or types with hand-written coding, and this record is full of
+// both. It also ties the store's schema to every field of every nested type, so adding
+// one would be a migration. JSON has neither problem: a new optional field simply decodes
+// as `nil` from an old blob.
 //
-// The alternative — one column per field — spreads a thirty-field record across thirty
-// declarations that have to be kept in step with the value type by hand, and the failure
-// mode is a field silently not being saved. Here the round trip is lossless by
-// construction, and the duplicated columns are set in exactly one place: `apply(_:)`.
-// Nothing else may write them.
+// A handful of fields are then *copied* alongside as plain columns, purely so predicates
+// and sort descriptors have something to work on. They are set in exactly one place,
+// `apply(_:)`, and nothing else may write them.
+
+enum RecordCoding {
+
+    static func encode(_ value: some Encodable) throws -> Data {
+        try JSONEncoder().encode(value)
+    }
+
+    /// `nil` when the blob cannot be read, so the caller has to say so rather than show
+    /// a made-up record.
+    static func decode<T: Decodable>(_ type: T.Type, from data: Data) -> T? {
+        try? JSONDecoder().decode(type, from: data)
+    }
+}
 
 /// A project: the unit that gets exported and shared.
 @Model
@@ -31,8 +44,10 @@ public final class StoredProject {
 
     @Attribute(.unique) public var id: UUID
 
-    /// The project itself. Source of truth.
-    public var record: ProjectRecord
+    /// The encoded ``ProjectRecord``. Source of truth.
+    public private(set) var recordData: Data
+
+    public var record: ProjectRecord? { RecordCoding.decode(ProjectRecord.self, from: recordData) }
 
     // Derived columns — written only by `apply(_:)`.
     public var name: String
@@ -41,16 +56,17 @@ public final class StoredProject {
     @Relationship(deleteRule: .cascade, inverse: \StoredStation.project)
     public var stations: [StoredStation] = []
 
-    public init(record: ProjectRecord) {
+    public init(record: ProjectRecord) throws {
+        let data = try RecordCoding.encode(record)
         self.id = record.id
-        self.record = record
+        self.recordData = data
         self.name = record.name
         self.createdAt = record.createdAt
     }
 
     /// Replaces the record and refreshes the derived columns together.
-    public func apply(_ record: ProjectRecord) {
-        self.record = record
+    public func apply(_ record: ProjectRecord) throws {
+        recordData = try RecordCoding.encode(record)
         self.id = record.id
         self.name = record.name
         self.createdAt = record.createdAt
@@ -63,7 +79,10 @@ public final class StoredStation {
 
     @Attribute(.unique) public var id: UUID
 
-    public var record: StationRecord
+    /// The encoded ``StationRecord``. Source of truth.
+    public private(set) var recordData: Data
+
+    public var record: StationRecord? { RecordCoding.decode(StationRecord.self, from: recordData) }
 
     // Derived columns.
     public var name: String
@@ -76,9 +95,10 @@ public final class StoredStation {
     @Relationship(deleteRule: .cascade, inverse: \StoredMeasurement.station)
     public var measurements: [StoredMeasurement] = []
 
-    public init(record: StationRecord, project: StoredProject? = nil) {
+    public init(record: StationRecord, project: StoredProject? = nil) throws {
+        let data = try RecordCoding.encode(record)
         self.id = record.id
-        self.record = record
+        self.recordData = data
         self.name = record.name
         self.createdAt = record.createdAt
         self.latitude = record.location?.latitude
@@ -86,8 +106,8 @@ public final class StoredStation {
         self.project = project
     }
 
-    public func apply(_ record: StationRecord) {
-        self.record = record
+    public func apply(_ record: StationRecord) throws {
+        recordData = try RecordCoding.encode(record)
         self.id = record.id
         self.name = record.name
         self.createdAt = record.createdAt
@@ -102,7 +122,10 @@ public final class StoredMeasurement {
 
     @Attribute(.unique) public var id: UUID
 
-    public var record: MeasurementRecord
+    /// The encoded ``MeasurementRecord``. Source of truth.
+    public private(set) var recordData: Data
+
+    public var record: MeasurementRecord? { RecordCoding.decode(MeasurementRecord.self, from: recordData) }
 
     // Derived columns: what the app filters, sorts and groups by.
     public var timestamp: Date
@@ -115,9 +138,10 @@ public final class StoredMeasurement {
 
     public var station: StoredStation?
 
-    public init(record: MeasurementRecord, station: StoredStation? = nil) {
+    public init(record: MeasurementRecord, station: StoredStation? = nil) throws {
+        let data = try RecordCoding.encode(record)
         self.id = record.id
-        self.record = record
+        self.recordData = data
         self.timestamp = record.timestamp
         self.dip = record.plane?.dip
         self.dipDirection = record.plane?.dipDirection
@@ -128,8 +152,8 @@ public final class StoredMeasurement {
         self.station = station
     }
 
-    public func apply(_ record: MeasurementRecord) {
-        self.record = record
+    public func apply(_ record: MeasurementRecord) throws {
+        recordData = try RecordCoding.encode(record)
         self.id = record.id
         self.timestamp = record.timestamp
         self.dip = record.plane?.dip
@@ -163,7 +187,7 @@ public enum FieldRecordSchema {
     /// Bump when a derived column is added or removed, or when the stored value types
     /// change shape.
     ///
-    /// Because each model keeps one Codable blob, most changes to a record are additive
+    /// Because each model keeps one JSON blob, most changes to a record are additive
     /// and need no migration at all: a new optional field decodes as `nil` from an old
     /// blob. What *does* need a migration is a change to the derived columns, or a field
     /// whose meaning changes — and
@@ -183,9 +207,9 @@ extension StoredProject {
         firstStation stationName: String,
         at date: Date,
         in context: ModelContext
-    ) -> (project: StoredProject, station: StoredStation) {
-        let project = StoredProject(record: ProjectRecord(name: name, createdAt: date))
-        let station = StoredStation(
+    ) throws -> (project: StoredProject, station: StoredStation) {
+        let project = try StoredProject(record: ProjectRecord(name: name, createdAt: date))
+        let station = try StoredStation(
             record: StationRecord(name: stationName, createdAt: date),
             project: project
         )

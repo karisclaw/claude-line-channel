@@ -85,6 +85,9 @@ public struct SensorAvailability: Equatable, Sendable {
     public var magnetometerAvailable: Bool
     public var locationAuthorization: LocationAuthorization
 
+    /// `false` once the attitude has been seen to contradict gravity.
+    public var attitudeAgreesWithGravity = true
+
     public init(
         deviceMotionAvailable: Bool = false,
         magnetometerAvailable: Bool = false,
@@ -115,10 +118,15 @@ public struct SensorAvailability: Equatable, Sendable {
         /// is a reasonable thing to add later — it needs a field on the record and a
         /// warning of its own — but it is not something to arrive at by accident.
         case locationDenied
+
+        /// The attitude contradicts gravity, so it is being read the wrong way round.
+        /// A fault in the app, not something the user can put right.
+        case attitudeContradictsGravity
     }
 
     public var blocker: Blocker? {
         guard deviceMotionAvailable else { return .noDeviceMotion }
+        guard attitudeAgreesWithGravity else { return .attitudeContradictsGravity }
         switch locationAuthorization {
         case .notDetermined: return .locationNotRequested
         case .denied, .restricted: return .locationDenied

@@ -103,12 +103,15 @@ jobs:
           exit "$status"
 
   apple:
-    name: Apple — package tests and the iOS app
-    # Intel, on purpose. GitHub's arm64 macOS pool is short of capacity: jobs asking for
-    # `macos-15` or `macos-latest` were cancelled with "not acquired by Runner of type
-    # hosted even after multiple attempts". The Intel pool is separate, and Xcode there
-    # cross-compiles for an arm64 iPhone just the same.
-    runs-on: macos-15-intel
+    name: Apple — package tests and the iOS app (${{ matrix.runner }})
+    # Two pools, because either may have nothing free. GitHub's arm64 macOS pool has been
+    # short enough that jobs were cancelled with "not acquired by Runner of type hosted";
+    # the Intel pool is separate, and Xcode there builds for an arm64 iPhone all the same.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-15]
+    runs-on: ${{ matrix.runner }}
     # Apple runners are the scarce resource here, so a stuck job gives up rather than
     # holding one for the default six hours.
     timeout-minutes: 45
@@ -190,9 +193,40 @@ jobs:
           fi
           exit "$status"
 
+      # The app itself: opens, measures, saves, survives a relaunch, groups. Pictures of
+      # the screens are kept with the run.
+      - name: Run the app in the simulator
+        working-directory: ios-joint-attitude
+        run: |
+          set +e
+          mkdir -p pictures
+          device=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          devices = json.load(sys.stdin)['devices']
+          phones = [d for name in sorted(devices) if 'iOS' in name for d in devices[name] if d['name'].startswith('iPhone')]
+          print(phones[-1]['udid'])")
+          TEST_RUNNER_PICTURES="$PWD/pictures" xcodebuild test \
+            -project JointAttitude.xcodeproj \
+            -scheme JointAttitude \
+            -destination "id=$device" \
+            -derivedDataPath build/simulator \
+            CODE_SIGNING_ALLOWED=NO \
+            > uitest.log 2>&1
+          status=$?
+          grep -E "error:|Test Case|Executed [0-9]+ test|TEST (FAILED|SUCCEEDED)" uitest.log | tail -60
+          ls -l pictures
+          exit "$status"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: screens-${{ matrix.runner }}
+          path: ios-joint-attitude/pictures
+
       # An iPhone build with no signature. Installing it needs a signature from the owner's
       # own Apple ID, which is added on their computer, never here.
       - name: Build the unsigned iPhone package
+        if: ${{ !cancelled() }}
         working-directory: ios-joint-attitude
         run: |
           set +e
@@ -219,7 +253,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: JointAttitude-unsigned-ipa
+          name: JointAttitude-unsigned-ipa-${{ matrix.runner }}
           path: ios-joint-attitude/JointAttitude-unsigned.ipa
           if-no-files-found: error
 

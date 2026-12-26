@@ -61,8 +61,17 @@ public struct MotionFrame: Equatable, Sendable {
     /// ``SensorMapping/magneticEnvironment(magnetometer:headingAccuracy:)`` joins them.
     public let magnetometer: MagneticEnvironment?
 
-    public init(sample: MotionSample, magnetometer: MagneticEnvironment? = nil) {
+    /// Angle between where the attitude says down is and where gravity says it is, in
+    /// degrees. `nil` when the source has no gravity reading to compare with.
+    public let gravityDisagreement: Double?
+
+    public init(
+        sample: MotionSample,
+        magnetometer: MagneticEnvironment? = nil,
+        gravityDisagreement: Double? = nil
+    ) {
         self.sample = sample
         self.magnetometer = magnetometer
+        self.gravityDisagreement = gravityDisagreement
     }
 }

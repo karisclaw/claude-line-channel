@@ -59,6 +59,12 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
+        .testTarget(
+            name: "FieldRecordStoreTests",
+            dependencies: ["FieldRecordStore", "FieldRecord", "OrientationCore"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
         // B2: the recording flow — what a trigger means in each state, what may be
         // confirmed without looking, how a finished burst becomes a record. All of it
         // Foundation-only and driven by injected events, because the screen it belongs

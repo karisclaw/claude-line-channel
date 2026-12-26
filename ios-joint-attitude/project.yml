@@ -17,8 +17,6 @@ options:
   deploymentTarget:
     iOS: "17.0"
   createIntermediateGroups: true
-  # Nothing in this repository is signed. The app is built for the simulator in CI, and
-  # signing it for a device is the developer's own certificate, not a project setting.
   defaultConfig: Debug
 
 packages:
@@ -45,12 +43,15 @@ targets:
       - package: GeoStructuralKit
         product: FieldExport
       - package: GeoStructuralKit
+        product: FabricAnalysis
+      - package: GeoStructuralKit
         product: FieldUI
     info:
       path: JointAttitude/Info.plist
       properties:
         CFBundleDisplayName: 節理量測
         CFBundleShortVersionString: "0.1"
+        CFBundleVersion: "1"
         UILaunchScreen: {}
         # Portrait only. The attitude does not care which way the phone is held, but a
         # layout that rotates while one hand is holding the phone against a rock face is
@@ -72,5 +73,33 @@ targets:
         # this layer is most likely to make.
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: NO
-        CODE_SIGNING_ALLOWED: NO
-        CODE_SIGNING_REQUIRED: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Automatic, with no team: Xcode asks for one the first time. CI turns signing off
+        # on its own command line instead of here, where it would stop anyone installing
+        # the app on a phone.
+        CODE_SIGN_STYLE: Automatic
+
+  JointAttitudeUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: JointAttitudeUITests
+    dependencies:
+      - target: JointAttitude
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.jointattitude.app.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+
+schemes:
+  JointAttitude:
+    build:
+      targets:
+        JointAttitude: all
+        JointAttitudeUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets: [JointAttitudeUITests]

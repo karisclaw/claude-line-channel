@@ -21,17 +21,11 @@ final class MeasureFlowModel {
     private(set) var stage: MeasurementRecorder.Stage = .idle
     private(set) var availability: SensorAvailability
 
-    /// The attitude as it is right now, read through the current placement.
-    ///
-    /// Not needed to take a measurement. It is here because it is the only way to check,
-    /// on a real phone, that the attitude is being read the right way round — see
-    /// ``SensorMapping/motionSample(timestamp:attitude:userAcceleration:rotationRate:)``
-    /// for what to hold the phone against and what the wrong answer looks like.
+    /// The attitude as it is right now, read through the current placement. Refreshed a
+    /// few times a second: the eye cannot follow fifty, and redrawing at that rate would
+    /// only spend the battery.
     private(set) var livePlane: PlaneOrientation?
     private(set) var liveLine: LineOrientation?
-
-    private(set) var savedCount = 0
-    private(set) var lastSaved: MeasurementRecord?
 
     /// The latest magnetic verdict, so the screen can show a disturbance before a
     /// measurement is taken rather than only after one.
@@ -44,8 +38,27 @@ final class MeasureFlowModel {
 
     var target: MeasurementTarget {
         get { recorder.session.target }
-        set { recorder.session.target = newValue }
+        set {
+            recorder.reset()
+            recorder.session.target = newValue
+            stage = recorder.stage
+        }
     }
+
+    /// The kind of discontinuity the next measurement will be recorded as.
+    var discontinuityType: DiscontinuityType = .joint {
+        didSet {
+            guard discontinuityType != oldValue,
+                  var previous = recorder.session.lastRecord else { return }
+            previous.discontinuityType = discontinuityType
+            // A thickness describes the zone it was measured on, not whatever comes next.
+            previous.isrm.zoneThicknessMetres = nil
+            recorder.session.lastRecord = previous
+        }
+    }
+
+    /// Written on every record, so an export says who measured.
+    var observer = ""
 
     // MARK: - Dependencies
 
@@ -53,7 +66,12 @@ final class MeasureFlowModel {
     private let motion: any MotionSource
     private let location: any LocationSource
     private let hertz: Double
-    private let persist: @MainActor (MeasurementRecord) -> Void
+
+    /// Called with every finished measurement. Set by the owner, which knows the station.
+    @ObservationIgnored var onSave: @MainActor (MeasurementRecord) -> Void = { _ in }
+
+    /// Called when something happened that has to be felt rather than seen.
+    @ObservationIgnored var onOutcome: @MainActor (MeasurementRecorder.Outcome) -> Void = { _ in }
 
     private var motionTask: Task<Void, Never>?
     private var locationTask: Task<Void, Never>?
@@ -65,21 +83,21 @@ final class MeasureFlowModel {
     private var declination: MagneticDeclination?
     private var position: MeasurementLocation?
     private var pushedContext: MeasurementContext = .unknown
+    private var lastReadout: TimeInterval = -.infinity
+    private var gravityFaults = 0
 
     init(
         session: FieldSessionState,
         motion: any MotionSource,
         location: any LocationSource,
         availability: SensorAvailability,
-        hertz: Double = 50,
-        persist: @escaping @MainActor (MeasurementRecord) -> Void
+        hertz: Double = 50
     ) {
         self.recorder = MeasurementRecorder(session: session)
         self.motion = motion
         self.location = location
         self.availability = availability
         self.hertz = hertz
-        self.persist = persist
     }
 
     // MARK: - Lifecycle
@@ -94,6 +112,33 @@ final class MeasureFlowModel {
         motionTask = nil
         locationTask?.cancel()
         locationTask = nil
+        // A burst cannot be resumed across the gap. A finished one waiting for a decision
+        // can still be decided, so it stays.
+        switch recorder.stage {
+        case .settling, .collecting:
+            recorder.reset()
+            stage = recorder.stage
+        case .idle, .review, .saved:
+            break
+        }
+    }
+
+    /// Moves on to another station. What was being measured there stays there; what was
+    /// last recorded at the new one is what the next measurement inherits from.
+    func move(projectID: UUID, stationID: UUID, lastRecord: MeasurementRecord?) {
+        recorder.reset()
+        recorder.session.projectID = projectID
+        recorder.session.stationID = stationID
+        recorder.session.lastRecord = lastRecord
+        if let lastRecord { discontinuityType = lastRecord.discontinuityType }
+        stage = recorder.stage
+    }
+
+    /// Keeps the inherited description in step with an edit made in the record list.
+    func recordWasEdited(_ record: MeasurementRecord) {
+        guard recorder.session.lastRecord?.id == record.id else { return }
+        recorder.session.lastRecord = record
+        discontinuityType = record.discontinuityType
     }
 
     // MARK: - The one button
@@ -149,6 +194,16 @@ final class MeasureFlowModel {
     }
 
     private func ingest(_ frame: MotionFrame) {
+        // Ten in a row, so that one odd frame while the sensors settle is not a verdict.
+        gravityFaults = (frame.gravityDisagreement ?? 0) > 5 ? gravityFaults + 1 : 0
+        if gravityFaults >= 10 {
+            availability.attitudeAgreesWithGravity = false
+            recorder.reset()
+            stage = recorder.stage
+            syncMotion()
+            return
+        }
+
         magnetometer = frame.magnetometer
         refreshContext()
         apply(recorder.handle(.motion(frame.sample)))
@@ -189,13 +244,16 @@ final class MeasureFlowModel {
             magneticEnvironment: environment,
             declination: declination
         )
-        magneticAssessment = environment.map { MagneticAssessment.assess($0) }
+        let assessment = environment.map { MagneticAssessment.assess($0) }
+        if assessment != magneticAssessment { magneticAssessment = assessment }
         guard context != pushedContext else { return }
         pushedContext = context
         apply(recorder.handle(.contextUpdate(context)))
     }
 
     private func refreshLiveAttitude(_ sample: MotionSample) {
+        guard abs(sample.timestamp - lastReadout) >= 0.15 else { return }
+        lastReadout = sample.timestamp
         switch recorder.session.target {
         case .plane:
             livePlane = recorder.session.geometry.plane(from: sample.attitude)
@@ -207,11 +265,15 @@ final class MeasureFlowModel {
     }
 
     private func apply(_ outcome: MeasurementRecorder.Outcome) {
-        if case .saved(let record) = outcome {
-            persist(record)
-            lastSaved = record
-            savedCount += 1
+        if case .saved(var record) = outcome {
+            record.discontinuityType = discontinuityType
+            record.observer = observer.isEmpty ? nil : observer
+            recorder.session.lastRecord = record
+            onSave(record)
         }
-        stage = recorder.stage
+        // Compared first: this runs at the sampling rate, and assigning an equal value
+        // would still redraw the screen.
+        if stage != recorder.stage { stage = recorder.stage }
+        onOutcome(outcome)
     }
 }

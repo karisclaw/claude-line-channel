@@ -90,6 +90,47 @@ final class MotionSampleMappingTests: XCTestCase {
     }
 }
 
+final class GravityCheckTests: XCTestCase {
+
+    /// Gravity as the phone would feel it: world down, brought into the device frame.
+    private func reading(_ device: Quaternion) -> (SensorQuaternion, SensorVector) {
+        let felt = Quaternion(w: device.w, x: -device.x, y: -device.y, z: -device.z)
+            .rotate(.downAxis)
+        return (
+            SensorQuaternion(x: device.x, y: device.y, z: device.z, w: device.w),
+            SensorVector(x: felt.x, y: felt.y, z: felt.z)
+        )
+    }
+
+    func testTheRightWayRoundAgreesAtEveryPlacement() {
+        for placement in DevicePlacement.allCases {
+            for dip in [0.0, 23, 61, 90] {
+                let (q, g) = reading(attitude(dip: dip, dipDirection: 137, placement: placement))
+                let error = SensorMapping.gravityDisagreement(attitude: q, gravity: g)
+                XCTAssertEqual(error ?? .nan, 0, accuracy: 1e-5, "\(placement) at \(dip)")
+            }
+        }
+    }
+
+    func testTheConjugateIsCaughtOnATiltedPhone() {
+        for dip in [23.0, 45, 61, 80] {
+            let (q, g) = reading(attitude(dip: dip, dipDirection: 137))
+            let reversed = SensorQuaternion(x: -q.x, y: -q.y, z: -q.z, w: q.w)
+            let error = SensorMapping.gravityDisagreement(attitude: reversed, gravity: g)
+            XCTAssertGreaterThan(error ?? 0, 10, "at \(dip)")
+        }
+    }
+
+    func testADisagreementBlocksMeasuring() {
+        var availability = SensorAvailability(
+            deviceMotionAvailable: true, locationAuthorization: .whenInUse
+        )
+        XCTAssertNil(availability.blocker)
+        availability.attitudeAgreesWithGravity = false
+        XCTAssertEqual(availability.blocker, .attitudeContradictsGravity)
+    }
+}
+
 final class MagneticMappingTests: XCTestCase {
 
     func testTheAccuracyRawValuesLineUpWithCoreMotions() {

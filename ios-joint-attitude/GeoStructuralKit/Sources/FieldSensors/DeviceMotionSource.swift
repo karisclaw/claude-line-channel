@@ -84,14 +84,15 @@ public struct DeviceMotionSource: MotionSource {
     /// done in a file no test can reach.
     private static func motionFrame(from motion: CMDeviceMotion) -> MotionFrame {
         let quaternion = motion.attitude.quaternion
+        let attitude = SensorQuaternion(
+            x: quaternion.x,
+            y: quaternion.y,
+            z: quaternion.z,
+            w: quaternion.w
+        )
         let sample = SensorMapping.motionSample(
             timestamp: motion.timestamp,
-            attitude: SensorQuaternion(
-                x: quaternion.x,
-                y: quaternion.y,
-                z: quaternion.z,
-                w: quaternion.w
-            ),
+            attitude: attitude,
             userAcceleration: SensorVector(
                 x: motion.userAcceleration.x,
                 y: motion.userAcceleration.y,
@@ -115,7 +116,18 @@ public struct DeviceMotionSource: MotionSource {
             accuracyRawValue: Int(calibrated.accuracy.rawValue)
         )
 
-        return MotionFrame(sample: sample, magnetometer: magnetometer)
+        return MotionFrame(
+            sample: sample,
+            magnetometer: magnetometer,
+            gravityDisagreement: SensorMapping.gravityDisagreement(
+                attitude: attitude,
+                gravity: SensorVector(
+                    x: motion.gravity.x,
+                    y: motion.gravity.y,
+                    z: motion.gravity.z
+                )
+            )
+        )
     }
 }
 

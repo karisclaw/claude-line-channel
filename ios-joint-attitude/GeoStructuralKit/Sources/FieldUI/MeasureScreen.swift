@@ -67,11 +67,16 @@ public struct StageBanner: View {
         case .collecting(let progress, _):
             "\(Int(progress * 100))%"
         case .review(let pending):
-            pending.burst.plane.map { "\($0)  ±\(String(format: "%.1f", pending.burst.angularStandardDeviation))°" }
-                ?? pending.burst.line.map { "\($0)" }
+            reading(pending.burst.plane, pending.burst.line).map {
+                $0 + String(format: "  ±%.1f°", pending.burst.angularStandardDeviation)
+            }
         case .saved(let record):
-            record.plane.map { "\($0)" } ?? record.lineation.map { "\($0)" }
+            reading(record.plane, record.lineation)
         }
+    }
+
+    private func reading(_ plane: PlaneOrientation?, _ line: LineOrientation?) -> String? {
+        plane.map(AttitudeText.plane) ?? line.map(AttitudeText.line)
     }
 }
 
@@ -171,15 +176,15 @@ public struct WarningRow: View {
         case .magneticDisturbance:
             "磁干擾：傾向／走向不可信，傾角仍然有效"
         case .placementDisagreement(let selected, let implied):
-            "貼合面可能有誤：選定 \(selected.rawValue) 軸，衝量指向 \(implied.rawValue) 軸"
+            "貼合面可能選錯：選的是\(selected.label)，接觸時的衝擊像是\(implied.label)"
         case .excessiveScatter(let degrees, let limit):
             String(format: "取樣分散 %.1f°，超過 %.1f°", degrees, limit)
         case .sampleRateShortfall(let effective, let requested):
             String(format: "取樣率 %.0f Hz，低於要求的 %.0f Hz（平均仍然有效）", effective, requested)
         case .positionUnavailable:
             "無定位：這筆無法放上地圖或匯出 KML"
-        case .descriptionInconsistency:
-            "描述欄位互相矛盾，請檢查"
+        case .descriptionInconsistency(let issue):
+            "描述待檢查：\(issue.label)"
         }
     }
 }
@@ -188,6 +193,7 @@ public struct WarningRow: View {
 public struct MeasureScreen: View {
 
     @Environment(\.controlSizing) private var sizing
+    @FocusState private var receivesKeys: Bool
 
     public let stage: MeasurementRecorder.Stage
     public let onPress: @MainActor () -> Void
@@ -208,7 +214,6 @@ public struct MeasureScreen: View {
 
     public var body: some View {
         VStack(spacing: sizing.spacingPoints) {
-            Spacer(minLength: 0)
             StageBanner(stage: stage)
 
             if case .review(let pending) = stage, !pending.warnings.isEmpty {
@@ -243,9 +248,13 @@ public struct MeasureScreen: View {
             .padding(.horizontal)
             .padding(.bottom, sizing.spacingPoints)
         }
+        // Key presses only reach a focused view, so a Bluetooth remote does nothing
+        // unless this screen takes the focus itself.
+        .focusable()
+        .focusEffectDisabled()
+        .focused($receivesKeys)
         .onExternalTrigger(perform: onPress)
-        // `onPress` is main-actor; `onExternalTrigger` takes a main-actor handler for the
-        // same reason, and bridges it to SwiftUI's non-isolated key-press callback there.
+        .onAppear { receivesKeys = true }
     }
 }
 #endif

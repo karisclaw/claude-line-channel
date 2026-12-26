@@ -1,5 +1,6 @@
 import Foundation
 import OrientationCore
+import FieldRecord
 import FieldSensors
 
 /// Chooses the sensor sources for wherever the app is running.
@@ -10,9 +11,6 @@ import FieldSensors
 /// the first build on a phone. With a synthetic source the whole flow — settle, sample,
 /// review, save — runs in the simulator, which is where the layout gets fixed.
 ///
-/// What the simulator cannot tell you is whether the attitude is read the right way round,
-/// because the attitude it reports is the one handed to it. That check needs a phone and a
-/// wall; see ``SensorMapping/motionSample(timestamp:attitude:userAcceleration:rotationRate:)``.
 enum SensorSetup {
 
     struct Wiring {

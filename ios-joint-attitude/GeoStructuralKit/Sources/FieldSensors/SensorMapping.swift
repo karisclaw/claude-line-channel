@@ -14,25 +14,10 @@ public enum SensorMapping {
 
     /// Builds a ``MotionSample`` from one `CMDeviceMotion`'s numbers.
     ///
-    /// ## The one assumption that cannot be checked here
-    ///
     /// `CMAttitude.quaternion` is taken to be the **device-to-reference** rotation, which
-    /// is the direction this package's ``Quaternion`` uses: `rotate(_:)` takes a vector in
-    /// device coordinates and returns it in world coordinates, and
-    /// ``DeviceAttitude/plane(from:placement:)`` depends on that. If it were the other way
-    /// round, every attitude would come out as the conjugate — and the error would be
-    /// invisible at the one orientation that is easiest to test, because a phone lying
-    /// flat and square has an attitude near the identity, where a quaternion and its
-    /// conjugate agree.
-    ///
-    /// So the check has to be done at a tilted, asymmetric orientation. Hold the phone
-    /// with its back flat against a steep face whose dip direction is known —
-    /// a wall will do — and read the live attitude:
-    ///
-    /// - correct: dip ≈ 90°, dip direction ≈ the direction the wall faces
-    /// - conjugate: the dip direction is reflected, and the error grows with the tilt
-    ///
-    /// This is the first thing to do on a real device, before any measurement is trusted.
+    /// is the direction this package's ``Quaternion`` uses. If it were the other way round
+    /// every attitude would be the conjugate, so the assumption is checked on every frame
+    /// by ``gravityDisagreement(attitude:gravity:)`` rather than left to be noticed.
     public static func motionSample(
         timestamp: TimeInterval,
         attitude: SensorQuaternion,
@@ -53,6 +38,28 @@ public enum SensorMapping {
             userAcceleration: Vector3(userAcceleration.x, userAcceleration.y, userAcceleration.z),
             rotationRate: Vector3(rotationRate.x, rotationRate.y, rotationRate.z)
         )
+    }
+
+    /// How far the attitude is from agreeing with gravity, in degrees.
+    ///
+    /// CoreMotion reports gravity in the **device** frame. Rotated into the world by a
+    /// device-to-world attitude it has to point straight down, whatever way the phone is
+    /// held. With the conjugate it does not, except when the phone is lying flat, so this
+    /// tells the two apart from the phone's own readings at any tilted attitude.
+    ///
+    /// It says nothing about north: turning the world about the vertical leaves gravity
+    /// where it was. The azimuth still needs comparing with a compass.
+    public static func gravityDisagreement(
+        attitude: SensorQuaternion,
+        gravity: SensorVector
+    ) -> Double? {
+        let rotation = Quaternion(
+            cmX: attitude.x, cmY: attitude.y, cmZ: attitude.z, cmW: attitude.w
+        )
+        guard let rotation = rotation.normalized,
+              let down = Vector3(gravity.x, gravity.y, gravity.z).normalized
+        else { return nil }
+        return rotation.rotate(down).angle(to: .downAxis)
     }
 
     // MARK: - Magnetometer
