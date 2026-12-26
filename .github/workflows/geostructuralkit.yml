@@ -104,15 +104,14 @@ jobs:
 
   apple:
     name: Apple — package tests and the iOS app
-    # NOT pinned to a version. A run pinned to `macos-15` sat unscheduled for fifteen
-    # minutes and was cancelled with no runner ever assigned, months after the same label
-    # had worked — a pinned image that loses capacity looks exactly like a hang. The
-    # floating label follows whatever image is actually being served, and the toolchain
-    # step prints what that turned out to be.
-    runs-on: macos-latest
+    # Intel, on purpose. GitHub's arm64 macOS pool is short of capacity: jobs asking for
+    # `macos-15` or `macos-latest` were cancelled with "not acquired by Runner of type
+    # hosted even after multiple attempts". The Intel pool is separate, and Xcode there
+    # cross-compiles for an arm64 iPhone just the same.
+    runs-on: macos-15-intel
     # Apple runners are the scarce resource here, so a stuck job gives up rather than
     # holding one for the default six hours.
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -179,6 +178,7 @@ jobs:
             -project JointAttitude.xcodeproj \
             -scheme JointAttitude \
             -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/simulator \
             CODE_SIGNING_ALLOWED=NO \
             > build.log 2>&1
           status=$?
@@ -189,6 +189,39 @@ jobs:
             tail -40 build.log
           fi
           exit "$status"
+
+      # An iPhone build with no signature. Installing it needs a signature from the owner's
+      # own Apple ID, which is added on their computer, never here.
+      - name: Build the unsigned iPhone package
+        working-directory: ios-joint-attitude
+        run: |
+          set +e
+          xcodebuild build \
+            -project JointAttitude.xcodeproj \
+            -scheme JointAttitude \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/device \
+            CODE_SIGNING_ALLOWED=NO \
+            > device.log 2>&1
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            grep -E "error:|BUILD FAILED" device.log | sort -u | head -80
+            exit "$status"
+          fi
+          set -e
+          mkdir -p ipa/Payload
+          cp -R build/device/Build/Products/Release-iphoneos/JointAttitude.app ipa/Payload/
+          (cd ipa && zip -qry ../JointAttitude-unsigned.ipa Payload)
+          plutil -p ipa/Payload/JointAttitude.app/Info.plist
+          lipo -info ipa/Payload/JointAttitude.app/JointAttitude
+          ls -lh JointAttitude-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JointAttitude-unsigned-ipa
+          path: ios-joint-attitude/JointAttitude-unsigned.ipa
+          if-no-files-found: error
 
   reference:
     name: Python reference cross-check
