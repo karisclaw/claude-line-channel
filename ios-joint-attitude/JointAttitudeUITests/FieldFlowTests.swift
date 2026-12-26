@@ -62,15 +62,23 @@ final class FieldFlowTests: XCTestCase {
         picture("4-records")
         app.tabBars.buttons["分析"].tap()
         XCTAssertTrue(
-            app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '第 1 組'"))
+            app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '下半球，50 個極點'"))
                 .firstMatch.waitForExistence(timeout: 20)
         )
         picture("5-analysis")
-        // The list only builds the rows near the screen, so scroll until it is there.
-        let third = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '第 3 組'"))
-            .firstMatch
-        for _ in 0..<4 where !third.exists { app.swipeUp(velocity: .slow) }
-        picture("6-sets")
-        XCTAssertTrue(third.exists)
+
+        // The list only builds the rows near the screen, so scroll until each is there.
+        for number in 1...3 {
+            let row = app.staticTexts
+                .matching(NSPredicate(format: "label BEGINSWITH %@", "第 \(number) 組")).firstMatch
+            for _ in 0..<5 where !row.waitForExistence(timeout: 4) {
+                app.swipeUp(velocity: .slow)
+            }
+            picture("6-sets")
+            XCTAssertTrue(
+                row.exists,
+                "set \(number) missing; on screen: \(app.staticTexts.allElementsBoundByIndex.map(\.label))"
+            )
+        }
     }
 }

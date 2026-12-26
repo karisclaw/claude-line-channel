@@ -48,8 +48,8 @@ struct AnalysisTab: View {
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
-                        options
                         sets(planes.map(\.stored))
+                        options
                     }
                 }
             }
