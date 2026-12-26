@@ -231,17 +231,9 @@ public struct MeasureScreen: View {
             VStack(spacing: sizing.spacingPoints) {
                 if case .review(let pending) = stage {
                     if pending.requiresALook {
-                        Button("看過了，仍要儲存") { onConfirmOnScreen() }
-                            .font(.system(size: 20 * sizing.textScale, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: sizing.minimumTouchTargetPoints)
-                            .buttonStyle(.bordered)
+                        secondary("看過了，仍要儲存", action: onConfirmOnScreen)
                     }
-                    Button("丟棄") { onDiscard() }
-                        .font(.system(size: 20 * sizing.textScale))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: sizing.minimumTouchTargetPoints)
-                        .buttonStyle(.bordered)
+                    secondary("丟棄", action: onDiscard)
                 }
                 PrimaryActionButton(stage: stage, action: onPress)
             }
@@ -255,6 +247,17 @@ public struct MeasureScreen: View {
         .focused($receivesKeys)
         .onExternalTrigger(perform: onPress)
         .onAppear { receivesKeys = true }
+    }
+
+    /// The size goes on the label, inside the button. Outside it, only the empty space
+    /// around the button grows, and that space does not respond to a touch.
+    private func secondary(_ title: String, action: @escaping @MainActor () -> Void) -> some View {
+        Button(action: { action() }) {
+            Text(title)
+                .font(.system(size: 20 * sizing.textScale, weight: .semibold))
+                .frame(maxWidth: .infinity, minHeight: sizing.minimumTouchTargetPoints)
+        }
+        .buttonStyle(.bordered)
     }
 }
 #endif

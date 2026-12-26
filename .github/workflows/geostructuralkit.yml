@@ -103,15 +103,11 @@ jobs:
           exit "$status"
 
   apple:
-    name: Apple — package tests and the iOS app (${{ matrix.runner }})
-    # Two pools, because either may have nothing free. GitHub's arm64 macOS pool has been
-    # short enough that jobs were cancelled with "not acquired by Runner of type hosted";
-    # the Intel pool is separate, and Xcode there builds for an arm64 iPhone all the same.
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-15-intel, macos-15]
-    runs-on: ${{ matrix.runner }}
+    name: Apple — package tests and the iOS app
+    # Intel, on purpose: GitHub's arm64 macOS pool is short of capacity, and jobs asking
+    # for it were cancelled with "not acquired by Runner of type hosted" every time. The
+    # Intel pool is separate, and Xcode there builds for an arm64 iPhone all the same.
+    runs-on: macos-15-intel
     # Apple runners are the scarce resource here, so a stuck job gives up rather than
     # holding one for the default six hours.
     timeout-minutes: 45
@@ -226,7 +222,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: screens-${{ matrix.runner }}
+          name: screens
           path: ios-joint-attitude/pictures
 
       # An iPhone build with no signature. Installing it needs a signature from the owner's
@@ -259,7 +255,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: JointAttitude-unsigned-ipa-${{ matrix.runner }}
+          name: JointAttitude-unsigned-ipa
           path: ios-joint-attitude/JointAttitude-unsigned.ipa
           if-no-files-found: error
 

@@ -1,9 +1,20 @@
+import Foundation
 import SwiftUI
 import SwiftData
 import FieldRecordStore
 
 @main
 struct JointAttitudeApp: App {
+
+    /// Demo data goes into a store of its own that is gone when the app closes, so it can
+    /// never sit among real measurements. Simulator only.
+    private static var showsDemoData: Bool {
+        #if targetEnvironment(simulator)
+        ProcessInfo.processInfo.arguments.contains("-demo")
+        #else
+        false
+        #endif
+    }
 
     /// One local store, created at launch.
     ///
@@ -13,7 +24,13 @@ struct JointAttitudeApp: App {
     /// silently, which is the one outcome worth crashing to avoid.
     private let container: ModelContainer = {
         do {
-            return try ModelContainer(for: Schema(FieldRecordSchema.models))
+            let schema = Schema(FieldRecordSchema.models)
+            return try ModelContainer(
+                for: schema,
+                configurations: ModelConfiguration(
+                    schema: schema, isStoredInMemoryOnly: Self.showsDemoData
+                )
+            )
         } catch {
             fatalError("could not open the measurement store: \(error)")
         }
