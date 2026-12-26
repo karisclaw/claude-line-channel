@@ -103,11 +103,16 @@ jobs:
           exit "$status"
 
   apple:
-    name: Apple — package tests and the iOS app
+    name: Apple — package tests and the iOS app (${{ matrix.runner }})
     # Intel, on purpose: GitHub's arm64 macOS pool is short of capacity, and jobs asking
     # for it were cancelled with "not acquired by Runner of type hosted" every time. The
-    # Intel pool is separate, and Xcode there builds for an arm64 iPhone all the same.
-    runs-on: macos-15-intel
+    # Intel pools run out as well, less often, so ask two of them. Xcode there builds for
+    # an arm64 iPhone all the same.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
     # Apple runners are the scarce resource here, so a stuck job gives up rather than
     # holding one for the default six hours.
     timeout-minutes: 45
@@ -189,9 +194,46 @@ jobs:
           fi
           exit "$status"
 
+      # An iPhone build with no signature. Installing it needs a signature from the owner's
+      # own Apple ID, which is added on their computer, never here.
+      - name: Build the unsigned iPhone package
+        id: package
+        if: ${{ !cancelled() }}
+        working-directory: ios-joint-attitude
+        run: |
+          set +e
+          xcodebuild build \
+            -project JointAttitude.xcodeproj \
+            -scheme JointAttitude \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/device \
+            CODE_SIGNING_ALLOWED=NO \
+            > device.log 2>&1
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            grep -E "error:|BUILD FAILED" device.log | sort -u | head -80
+            exit "$status"
+          fi
+          set -e
+          mkdir -p ipa/Payload
+          cp -R build/device/Build/Products/Release-iphoneos/JointAttitude.app ipa/Payload/
+          (cd ipa && zip -qry ../JointAttitude-unsigned.ipa Payload)
+          plutil -p ipa/Payload/JointAttitude.app/Info.plist
+          lipo -info ipa/Payload/JointAttitude.app/JointAttitude
+          ls -lh JointAttitude-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        with:
+          name: JointAttitude-unsigned-ipa-${{ matrix.runner }}
+          path: ios-joint-attitude/JointAttitude-unsigned.ipa
+          if-no-files-found: error
+
       # The app itself: opens, measures, saves, survives a relaunch, groups. Pictures of
       # the screens are kept with the run.
       - name: Run the app in the simulator
+        if: ${{ !cancelled() }}
         working-directory: ios-joint-attitude
         run: |
           set +e
@@ -222,42 +264,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: screens
+          name: screens-${{ matrix.runner }}
           path: ios-joint-attitude/pictures
-
-      # An iPhone build with no signature. Installing it needs a signature from the owner's
-      # own Apple ID, which is added on their computer, never here.
-      - name: Build the unsigned iPhone package
-        if: ${{ !cancelled() }}
-        working-directory: ios-joint-attitude
-        run: |
-          set +e
-          xcodebuild build \
-            -project JointAttitude.xcodeproj \
-            -scheme JointAttitude \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build/device \
-            CODE_SIGNING_ALLOWED=NO \
-            > device.log 2>&1
-          status=$?
-          if [ "$status" -ne 0 ]; then
-            grep -E "error:|BUILD FAILED" device.log | sort -u | head -80
-            exit "$status"
-          fi
-          set -e
-          mkdir -p ipa/Payload
-          cp -R build/device/Build/Products/Release-iphoneos/JointAttitude.app ipa/Payload/
-          (cd ipa && zip -qry ../JointAttitude-unsigned.ipa Payload)
-          plutil -p ipa/Payload/JointAttitude.app/Info.plist
-          lipo -info ipa/Payload/JointAttitude.app/JointAttitude
-          ls -lh JointAttitude-unsigned.ipa
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: JointAttitude-unsigned-ipa
-          path: ios-joint-attitude/JointAttitude-unsigned.ipa
-          if-no-files-found: error
 
   reference:
     name: Python reference cross-check

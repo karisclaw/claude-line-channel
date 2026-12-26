@@ -32,8 +32,8 @@
 
 CI 每次都會做出一個還沒簽章的安裝檔。
 
-1. 登入 GitHub，打開 repo 的 **Actions**，點最新一次成功的 **GeoStructuralKit**，
-   在最下面的 **Artifacts** 下載 `JointAttitude-unsigned-ipa`，解壓縮得到 `.ipa`。
+1. 登入 GitHub，打開 repo 的 **Actions**，點最新一次的 **GeoStructuralKit**，
+   在最下面的 **Artifacts** 下載 `JointAttitude-unsigned-ipa-…`，解壓縮得到 `.ipa`。
 2. 用 Sideloadly 之類的工具，把 `.ipa` 以你的 Apple ID 簽章並裝到手機。
 
 這類工具是第三方軟體，需要輸入 Apple ID 密碼。介意的話用方法一，或另外申請一個
